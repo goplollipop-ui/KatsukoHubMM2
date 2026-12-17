@@ -1,0 +1,1017 @@
+--// KATSUKO VISUAL - LocalScript (Visuals + Settings + Intro + Morph Icon + 10 Animated 3D Auras)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UserInputService = game:GetService("UserInputService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+--// Состояние скрипта
+local State = {
+	AuraEnabled = false,
+	AuraStyle = 1, -- 1..10
+	AccentColor = Color3.fromRGB(78, 125, 255),
+	AccentSecond = Color3.fromRGB(165, 65, 255),
+	PanelTransparency = 0.08, -- 0..0.5
+	IconShape = "Rounded", -- "Circle", "Rounded", "Diamond"
+	Minimized = false,
+	BusyAnim = false,
+}
+
+local AURA_STYLES = {
+	{ id = 1, name = "Aurora Borealis", desc = "Северное сияние волнами за спиной" },
+	{ id = 2, name = "3D Halo", desc = "3D-нимб над головой с вращением" },
+	{ id = 3, name = "Astral Sphere", desc = "Энергетическая сфера и орбиты" },
+	{ id = 4, name = "Void Vortex", desc = "Вихрь бездны и искры пустоты" },
+	{ id = 5, name = "Solar Flare", desc = "Солнечная корона и вспышки" },
+	{ id = 6, name = "Cryo Prism", desc = "Ледяные осколки на орбите" },
+	{ id = 7, name = "Cyber Pulse", desc = "Неоновые кольца и импульсы" },
+	{ id = 8, name = "Sakura Drift", desc = "Вихрь лепестков и мягкий свет" },
+	{ id = 9, name = "Abyssal Crown", desc = "3D-корона энергии над головой" },
+	{ id = 10, name = "Quantum Rings", desc = "Гироскопические кольца вокруг игрока" },
+}
+
+--// Система 3D-аур на персонаже
+local auraFolder = Instance.new("Folder")
+auraFolder.Name = "KatsukoAuraFolder"
+auraFolder.Parent = workspace
+
+local activeRig = nil
+local renderConn = nil
+local elapsedTime = 0
+
+local function clearAuraRig()
+	if renderConn then
+		renderConn:Disconnect()
+		renderConn = nil
+	end
+	if activeRig then
+		activeRig:Destroy()
+		activeRig = nil
+	end
+end
+
+local function makePart(name, size, color, material, transparency, shape)
+	local p = Instance.new("Part")
+	p.Name = name
+	p.Size = size
+	p.Color = color
+	p.Material = material or Enum.Material.Neon
+	p.Transparency = transparency or 0.25
+	p.Anchored = true
+	p.CanCollide = false
+	p.CastShadow = false
+	p.Shape = shape or Enum.PartType.Block
+	p.Parent = activeRig
+	return p
+end
+
+local function makeParticles(parent, colorSeq, rate, lifetimeMin, lifetimeMax, speedMin, speedMax, sizeSeq)
+	local pe = Instance.new("ParticleEmitter")
+	pe.Color = colorSeq
+	pe.Rate = rate or 35
+	pe.Lifetime = NumberRange.new(lifetimeMin or 0.7, lifetimeMax or 1.4)
+	pe.Speed = NumberRange.new(speedMin or 1, speedMax or 3)
+	pe.SpreadAngle = Vector2.new(180, 180)
+	pe.Size = sizeSeq or NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.35),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+	pe.LightEmission = 0.9
+	pe.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0.15),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	pe.Parent = parent
+	return pe
+end
+
+local function rebuildAuraRig()
+	clearAuraRig()
+	if not State.AuraEnabled then return end
+
+	local char = player.Character
+	local hrp = char and char:FindFirstChild("HumanoidRootPart")
+	local head = char and char:FindFirstChild("Head")
+	if not hrp then return end
+
+	activeRig = Instance.new("Model")
+	activeRig.Name = "ActiveAura_" .. tostring(State.AuraStyle)
+	activeRig.Parent = auraFolder
+
+	local style = State.AuraStyle
+	local parts = {}
+
+	if style == 1 then
+		-- 1. Aurora Borealis: световые ленты за спиной + северное сияние
+		for i = 1, 5 do
+			local ribbon = makePart(
+				"AuroraRibbon_" .. i,
+				Vector3.new(0.16, 4.2, 1.3),
+				Color3.fromHSV((i - 1) * 0.14 + 0.42, 0.85, 1),
+				Enum.Material.Neon,
+				0.35
+			)
+			table.insert(parts, ribbon)
+		end
+		local emitterHost = makePart("AuroraHost", Vector3.new(3.5, 2.5, 0.4), Color3.new(1, 1, 1), Enum.Material.SmoothPlastic, 1)
+		makeParticles(
+			emitterHost,
+			ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(45, 255, 195)),
+				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(95, 145, 255)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(190, 85, 255)),
+			}),
+			55, 0.8, 1.5, 1.5, 3.5
+		)
+		table.insert(parts, emitterHost)
+
+	elseif style == 2 then
+		-- 2. 3D Halo: парящий 3D-нимб над головой с сегментами и вращением
+		local haloRing = makePart("HaloRing", Vector3.new(3.2, 0.22, 3.2), Color3.fromRGB(255, 225, 120), Enum.Material.Neon, 0.15, Enum.PartType.Cylinder)
+		haloRing.Size = Vector3.new(0.22, 3.2, 3.2)
+		table.insert(parts, haloRing)
+
+		for i = 1, 6 do
+			local gem = makePart("HaloGem_" .. i, Vector3.new(0.32, 0.32, 0.32), Color3.fromRGB(130, 220, 255), Enum.Material.Neon, 0.05)
+			table.insert(parts, gem)
+		end
+
+	elseif style == 3 then
+		-- 3. Astral Sphere: энергетическая сфера + орбитальное кольцо
+		local sphere = makePart("AstralSphere", Vector3.new(5.4, 5.4, 5.4), Color3.fromRGB(115, 145, 255), Enum.Material.ForceField, 0.35, Enum.PartType.Ball)
+		local orbit = makePart("AstralOrbit", Vector3.new(0.14, 6.4, 6.4), Color3.fromRGB(190, 110, 255), Enum.Material.Neon, 0.25, Enum.PartType.Cylinder)
+		table.insert(parts, sphere)
+		table.insert(parts, orbit)
+
+	elseif style == 4 then
+		-- 4. Void Vortex: спираль бездны вокруг торса
+		for i = 1, 8 do
+			local node = makePart("VoidNode_" .. i, Vector3.new(0.35, 0.35, 0.35), Color3.fromRGB(145, 45, 255), Enum.Material.Neon, 0.15)
+			table.insert(parts, node)
+		end
+		local host = makePart("VoidHost", Vector3.new(2, 2, 2), Color3.new(0, 0, 0), Enum.Material.SmoothPlastic, 1)
+		makeParticles(host, ColorSequence.new(Color3.fromRGB(120, 30, 230), Color3.fromRGB(25, 10, 45)), 45, 0.5, 1.1, 1, 2.5)
+		table.insert(parts, host)
+
+	elseif style == 5 then
+		-- 5. Solar Flare: солнечное кольцо и восходящие вспышки
+		local corona = makePart("SolarCorona", Vector3.new(0.18, 4.8, 4.8), Color3.fromRGB(255, 145, 35), Enum.Material.Neon, 0.25, Enum.PartType.Cylinder)
+		local host = makePart("SolarHost", Vector3.new(3, 3, 3), Color3.new(1, 0.6, 0.1), Enum.Material.SmoothPlastic, 1)
+		makeParticles(host, ColorSequence.new(Color3.fromRGB(255, 220, 90), Color3.fromRGB(255, 85, 20)), 50, 0.6, 1.2, 2, 4.5)
+		table.insert(parts, corona)
+		table.insert(parts, host)
+
+	elseif style == 6 then
+		-- 6. Cryo Prism: ледяные кристаллы вокруг игрока
+		for i = 1, 6 do
+			local shard = makePart("CryoShard_" .. i, Vector3.new(0.28, 0.95, 0.28), Color3.fromRGB(125, 235, 255), Enum.Material.Glass, 0.15)
+			table.insert(parts, shard)
+		end
+
+	elseif style == 7 then
+		-- 7. Cyber Pulse: неоновые кольца импульса
+		for i = 1, 3 do
+			local ring = makePart("CyberRing_" .. i, Vector3.new(0.12, 4.2 + i * 0.6, 4.2 + i * 0.6), Color3.fromRGB(0, 245, 212), Enum.Material.Neon, 0.35, Enum.PartType.Cylinder)
+			table.insert(parts, ring)
+		end
+
+	elseif style == 8 then
+		-- 8. Sakura Drift: мягкое свечение и частицы сакуры
+		local host = makePart("SakuraHost", Vector3.new(4, 3, 4), Color3.fromRGB(255, 175, 210), Enum.Material.SmoothPlastic, 1)
+		makeParticles(host, ColorSequence.new(Color3.fromRGB(255, 185, 220), Color3.fromRGB(255, 120, 180)), 42, 1.0, 1.8, 0.8, 2.0)
+		table.insert(parts, host)
+
+	elseif style == 9 then
+		-- 9. Abyssal Crown: 3D-корона над головой
+		local baseRing = makePart("CrownBase", Vector3.new(0.2, 2.8, 2.8), Color3.fromRGB(185, 65, 255), Enum.Material.Neon, 0.2, Enum.PartType.Cylinder)
+		table.insert(parts, baseRing)
+		for i = 1, 7 do
+			local spike = makePart("CrownSpike_" .. i, Vector3.new(0.24, 0.85, 0.24), Color3.fromRGB(235, 130, 255), Enum.Material.Neon, 0.1)
+			table.insert(parts, spike)
+		end
+
+	elseif style == 10 then
+		-- 10. Quantum Rings: двойные гироскопические кольца
+		local r1 = makePart("QuantumRingA", Vector3.new(0.14, 5.2, 5.2), Color3.fromRGB(80, 170, 255), Enum.Material.Neon, 0.22, Enum.PartType.Cylinder)
+		local r2 = makePart("QuantumRingB", Vector3.new(0.14, 5.2, 5.2), Color3.fromRGB(255, 95, 195), Enum.Material.Neon, 0.22, Enum.PartType.Cylinder)
+		table.insert(parts, r1)
+		table.insert(parts, r2)
+	end
+
+	renderConn = RunService.RenderStepped:Connect(function(dt)
+		elapsedTime += dt
+		local c = player.Character
+		local root = c and c:FindFirstChild("HumanoidRootPart")
+		local h = c and c:FindFirstChild("Head")
+		if not root then return end
+
+		local vel = root.AssemblyLinearVelocity
+		local moveSpeed = Vector3.new(vel.X, 0, vel.Z).Magnitude
+		local bob = math.sin(elapsedTime * 4) * 0.2
+
+		if style == 1 then
+			-- Северное сияние сзади + волна при ходьбе
+			local backOffset = -root.CFrame.LookVector * (2.6 + math.clamp(moveSpeed * 0.08, 0, 1.8))
+			for i = 1, 5 do
+				local ribbon = parts[i]
+				local waveX = math.sin(elapsedTime * 3.2 + i * 0.9) * 1.6
+				local waveY = 0.8 + math.cos(elapsedTime * 2.4 + i) * 0.45
+				local pos = root.Position + backOffset + (root.CFrame.RightVector * waveX) + Vector3.new(0, waveY, 0)
+				ribbon.CFrame = CFrame.lookAt(pos, pos + root.CFrame.LookVector) * CFrame.Angles(0, 0, math.sin(elapsedTime * 3 + i) * 0.25)
+				ribbon.Color = Color3.fromHSV((elapsedTime * 0.12 + i * 0.14) % 1, 0.85, 1)
+			end
+			parts[6].CFrame = root.CFrame * CFrame.new(0, 0.5, 2.8)
+
+		elseif style == 2 then
+			-- 3D-нимб над головой
+			local headPos = (h and h.Position or (root.Position + Vector3.new(0, 2.3, 0))) + Vector3.new(0, 1.35 + bob * 0.5, 0)
+			local halo = parts[1]
+			halo.CFrame = CFrame.new(headPos) * CFrame.Angles(0, elapsedTime * 2.2, math.rad(90))
+			for i = 1, 6 do
+				local ang = elapsedTime * 2.2 + (i * math.pi * 2 / 6)
+				local gem = parts[i + 1]
+				local gx = headPos.X + math.cos(ang) * 1.65
+				local gz = headPos.Z + math.sin(ang) * 1.65
+				gem.CFrame = CFrame.new(gx, headPos.Y + math.sin(elapsedTime * 5 + i) * 0.12, gz) * CFrame.Angles(elapsedTime * 3, ang, 0)
+			end
+
+		elseif style == 3 then
+			-- Астральная сфера над/вокруг игрока
+			local center = root.Position + Vector3.new(0, 1.2 + bob * 0.4, 0)
+			parts[1].CFrame = CFrame.new(center) * CFrame.Angles(elapsedTime * 0.7, elapsedTime * 1.1, 0)
+			parts[2].CFrame = CFrame.new(center) * CFrame.Angles(math.rad(60) + elapsedTime * 1.4, elapsedTime * 1.8, math.rad(90))
+
+		elseif style == 4 then
+			-- Вихрь бездны
+			local center = root.Position + Vector3.new(0, 0.2, 0)
+			for i = 1, 8 do
+				local ang = elapsedTime * 4.2 + (i * math.pi * 2 / 8)
+				local rad = 1.7 + math.sin(elapsedTime * 3 + i) * 0.35
+				local yOff = ((i / 8) * 3.2 + elapsedTime * 1.4) % 3.2 - 1.2
+				parts[i].CFrame = CFrame.new(center + Vector3.new(math.cos(ang) * rad, yOff, math.sin(ang) * rad)) * CFrame.Angles(ang, elapsedTime * 4, 0)
+			end
+			parts[9].CFrame = CFrame.new(center)
+
+		elseif style == 5 then
+			-- Солнечная корона
+			local center = root.Position + Vector3.new(0, 0.5 + bob * 0.3, 0)
+			parts[1].CFrame = CFrame.new(center) * CFrame.Angles(math.rad(85), elapsedTime * 2.5, math.rad(90))
+			parts[2].CFrame = CFrame.new(center)
+
+		elseif style == 6 then
+			-- Ледяные осколки
+			local center = root.Position + Vector3.new(0, 0.8, 0)
+			for i = 1, 6 do
+				local ang = elapsedTime * 2.1 + (i * math.pi * 2 / 6)
+				local rad = 2.6 + math.cos(elapsedTime * 2.5 + i) * 0.25
+				local yOff = math.sin(elapsedTime * 3.2 + i * 1.2) * 0.9
+				local pos = center + Vector3.new(math.cos(ang) * rad, yOff, math.sin(ang) * rad)
+				parts[i].CFrame = CFrame.lookAt(pos, center) * CFrame.Angles(math.rad(90), elapsedTime * 3, 0)
+			end
+
+		elseif style == 7 then
+			-- Кибер-импульсы
+			local center = root.Position + Vector3.new(0, 0.4, 0)
+			for i = 1, 3 do
+				local pulse = 0.8 + ((elapsedTime * 1.5 + i * 0.33) % 1) * 0.55
+				parts[i].CFrame = CFrame.new(center) * CFrame.Angles(math.rad(90), 0, elapsedTime * (2 + i))
+				parts[i].Size = Vector3.new(0.12, (3.6 + i * 0.5) * pulse, (3.6 + i * 0.5) * pulse)
+			end
+
+		elseif style == 8 then
+			-- Сакура
+			parts[1].CFrame = root.CFrame * CFrame.new(0, 0.8, 0)
+
+		elseif style == 9 then
+			-- 3D-корона над головой
+			local headPos = (h and h.Position or (root.Position + Vector3.new(0, 2.3, 0))) + Vector3.new(0, 1.25 + bob * 0.4, 0)
+			parts[1].CFrame = CFrame.new(headPos) * CFrame.Angles(0, -elapsedTime * 2.4, math.rad(90))
+			for i = 1, 7 do
+				local ang = -elapsedTime * 2.4 + (i * math.pi * 2 / 7)
+				local pos = headPos + Vector3.new(math.cos(ang) * 1.35, 0.35, math.sin(ang) * 1.35)
+				parts[i + 1].CFrame = CFrame.lookAt(pos, headPos + Vector3.new(0, 0.35, 0)) * CFrame.Angles(math.rad(65), 0, 0)
+			end
+
+		elseif style == 10 then
+			-- Гироскопические кольца
+			local center = root.Position + Vector3.new(0, 1.1, 0)
+			parts[1].CFrame = CFrame.new(center) * CFrame.Angles(elapsedTime * 2.2, elapsedTime * 1.1, math.rad(90))
+			parts[2].CFrame = CFrame.new(center) * CFrame.Angles(-elapsedTime * 1.9, elapsedTime * 2.4, math.rad(45))
+		end
+	end)
+end
+
+player.CharacterAdded:Connect(function()
+	task.wait(0.4)
+	rebuildAuraRig()
+end)
+
+--// UI в стиле скрина (тёмный сайдбар + карточки модулей справа)
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "KatsukoVisualUI"
+screenGui.ResetOnSpawn = false
+screenGui.IgnoreGuiInset = true
+screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+screenGui.Parent = playerGui
+
+-- Затемнение + интро KATSUKO VISUAL
+local introOverlay = Instance.new("Frame")
+introOverlay.Size = UDim2.fromScale(1, 1)
+introOverlay.BackgroundColor3 = Color3.fromRGB(7, 8, 13)
+introOverlay.BackgroundTransparency = 0
+introOverlay.BorderSizePixel = 0
+introOverlay.ZIndex = 50
+introOverlay.Parent = screenGui
+
+local introGlow = Instance.new("Frame")
+introGlow.Size = UDim2.new(0, 10, 0, 4)
+introGlow.Position = UDim2.fromScale(0.5, 0.5)
+introGlow.AnchorPoint = Vector2.new(0.5, 0.5)
+introGlow.BackgroundColor3 = Color3.fromRGB(95, 130, 255)
+introGlow.BorderSizePixel = 0
+introGlow.ZIndex = 51
+introGlow.Parent = introOverlay
+
+local introGlowCorner = Instance.new("UICorner")
+introGlowCorner.CornerRadius = UDim.new(1, 0)
+introGlowCorner.Parent = introGlow
+
+local introTitle = Instance.new("TextLabel")
+introTitle.Size = UDim2.new(0, 520, 0, 64)
+introTitle.Position = UDim2.fromScale(0.5, 0.48)
+introTitle.AnchorPoint = Vector2.new(0.5, 0.5)
+introTitle.BackgroundTransparency = 1
+introTitle.Text = "KATSUKO VISUAL"
+introTitle.TextColor3 = Color3.fromRGB(255, 255, 255)
+introTitle.TextTransparency = 1
+introTitle.Font = Enum.Font.GothamBlack
+introTitle.TextSize = 42
+introTitle.ZIndex = 52
+introTitle.Parent = introOverlay
+
+local introSub = Instance.new("TextLabel")
+introSub.Size = UDim2.new(0, 400, 0, 24)
+introSub.Position = UDim2.fromScale(0.5, 0.55)
+introSub.AnchorPoint = Vector2.new(0.5, 0.5)
+introSub.BackgroundTransparency = 1
+introSub.Text = "AURA & GUI ENGINE"
+introSub.TextColor3 = Color3.fromRGB(145, 175, 255)
+introSub.TextTransparency = 1
+introSub.Font = Enum.Font.GothamBold
+introSub.TextSize = 13
+introSub.ZIndex = 52
+introSub.Parent = introOverlay
+
+-- Главное окно меню
+local mainWindow = Instance.new("Frame")
+mainWindow.Name = "MainWindow"
+mainWindow.Size = UDim2.new(0, 740, 0, 450)
+mainWindow.Position = UDim2.fromScale(0.5, 0.5)
+mainWindow.AnchorPoint = Vector2.new(0.5, 0.5)
+mainWindow.BackgroundColor3 = Color3.fromRGB(14, 15, 21)
+mainWindow.BackgroundTransparency = State.PanelTransparency
+mainWindow.BorderSizePixel = 0
+mainWindow.Visible = false
+mainWindow.Active = true
+mainWindow.Draggable = true
+mainWindow.ZIndex = 10
+mainWindow.Parent = screenGui
+
+local windowCorner = Instance.new("UICorner")
+windowCorner.CornerRadius = UDim.new(0, 14)
+windowCorner.Parent = mainWindow
+
+local windowStroke = Instance.new("UIStroke")
+windowStroke.Color = Color3.fromRGB(45, 50, 70)
+windowStroke.Thickness = 1.2
+windowStroke.Parent = mainWindow
+
+-- Левый сайдбар (как на скрине)
+local sidebar = Instance.new("Frame")
+sidebar.Size = UDim2.new(0, 185, 1, 0)
+sidebar.BackgroundColor3 = Color3.fromRGB(18, 19, 27)
+sidebar.BackgroundTransparency = State.PanelTransparency
+sidebar.BorderSizePixel = 0
+sidebar.ZIndex = 11
+sidebar.Parent = mainWindow
+
+local sidebarCorner = Instance.new("UICorner")
+sidebarCorner.CornerRadius = UDim.new(0, 14)
+sidebarCorner.Parent = sidebar
+
+local brandBadge = Instance.new("Frame")
+brandBadge.Size = UDim2.new(1, -24, 0, 48)
+brandBadge.Position = UDim2.new(0, 12, 0, 14)
+brandBadge.BackgroundColor3 = Color3.fromRGB(27, 29, 40)
+brandBadge.BorderSizePixel = 0
+brandBadge.ZIndex = 12
+brandBadge.Parent = sidebar
+
+local brandCorner = Instance.new("UICorner")
+brandCorner.CornerRadius = UDim.new(0, 10)
+brandCorner.Parent = brandBadge
+
+local brandIcon = Instance.new("TextLabel")
+brandIcon.Size = UDim2.new(0, 32, 0, 32)
+brandIcon.Position = UDim2.new(0, 8, 0.5, 0)
+brandIcon.AnchorPoint = Vector2.new(0, 0.5)
+brandIcon.BackgroundColor3 = State.AccentColor
+brandIcon.Text = "KV"
+brandIcon.TextColor3 = Color3.new(1, 1, 1)
+brandIcon.Font = Enum.Font.GothamBlack
+brandIcon.TextSize = 13
+brandIcon.ZIndex = 13
+brandIcon.Parent = brandBadge
+
+local brandIconCorner = Instance.new("UICorner")
+brandIconCorner.CornerRadius = UDim.new(0, 8)
+brandIconCorner.Parent = brandIcon
+
+local brandName = Instance.new("TextLabel")
+brandName.Size = UDim2.new(1, -48, 1, 0)
+brandName.Position = UDim2.new(0, 46, 0, 0)
+brandName.BackgroundTransparency = 1
+brandName.Text = "KATSUKO"
+brandName.TextColor3 = Color3.fromRGB(245, 247, 255)
+brandName.TextXAlignment = Enum.TextXAlignment.Left
+brandName.Font = Enum.Font.GothamBold
+brandName.TextSize = 14
+brandName.ZIndex = 13
+brandName.Parent = brandBadge
+
+-- Кнопки вкладок: Visual и Settings
+local tabVisualBtn = Instance.new("TextButton")
+tabVisualBtn.Size = UDim2.new(1, -24, 0, 38)
+tabVisualBtn.Position = UDim2.new(0, 12, 0, 84)
+tabVisualBtn.BackgroundColor3 = State.AccentColor
+tabVisualBtn.BorderSizePixel = 0
+tabVisualBtn.Text = "   Visual"
+tabVisualBtn.TextColor3 = Color3.new(1, 1, 1)
+tabVisualBtn.TextXAlignment = Enum.TextXAlignment.Left
+tabVisualBtn.Font = Enum.Font.GothamSemibold
+tabVisualBtn.TextSize = 13
+tabVisualBtn.ZIndex = 12
+tabVisualBtn.Parent = sidebar
+
+local tabVisualCorner = Instance.new("UICorner")
+tabVisualCorner.CornerRadius = UDim.new(0, 8)
+tabVisualCorner.Parent = tabVisualBtn
+
+local tabSettingsBtn = Instance.new("TextButton")
+tabSettingsBtn.Size = UDim2.new(1, -24, 0, 38)
+tabSettingsBtn.Position = UDim2.new(0, 12, 0, 130)
+tabSettingsBtn.BackgroundColor3 = Color3.fromRGB(24, 26, 36)
+tabSettingsBtn.BorderSizePixel = 0
+tabSettingsBtn.Text = "   Settings"
+tabSettingsBtn.TextColor3 = Color3.fromRGB(175, 182, 205)
+tabSettingsBtn.TextXAlignment = Enum.TextXAlignment.Left
+tabSettingsBtn.Font = Enum.Font.GothamSemibold
+tabSettingsBtn.TextSize = 13
+tabSettingsBtn.ZIndex = 12
+tabSettingsBtn.Parent = sidebar
+
+local tabSettingsCorner = Instance.new("UICorner")
+tabSettingsCorner.CornerRadius = UDim.new(0, 8)
+tabSettingsCorner.Parent = tabSettingsBtn
+
+-- Верхняя панель справа с поиском и крестиком
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, -197, 0, 48)
+topBar.Position = UDim2.new(0, 192, 0, 10)
+topBar.BackgroundTransparency = 1
+topBar.ZIndex = 12
+topBar.Parent = mainWindow
+
+local searchBox = Instance.new("TextBox")
+searchBox.Size = UDim2.new(1, -52, 1, 0)
+searchBox.BackgroundColor3 = Color3.fromRGB(22, 24, 34)
+searchBox.BorderSizePixel = 0
+searchBox.PlaceholderText = "Поиск модуля или стиля ауры..."
+searchBox.PlaceholderColor3 = Color3.fromRGB(120, 128, 155)
+searchBox.Text = ""
+searchBox.TextColor3 = Color3.fromRGB(240, 242, 250)
+searchBox.TextXAlignment = Enum.TextXAlignment.Left
+searchBox.ClearTextOnFocus = false
+searchBox.Font = Enum.Font.Gotham
+searchBox.TextSize = 13
+searchBox.ZIndex = 13
+searchBox.Parent = topBar
+
+local searchCorner = Instance.new("UICorner")
+searchCorner.CornerRadius = UDim.new(0, 9)
+searchCorner.Parent = searchBox
+
+local searchPad = Instance.new("UIPadding")
+searchPad.PaddingLeft = UDim.new(0, 14)
+searchPad.Parent = searchBox
+
+-- Крестик сворачивания в анимированную иконку
+local closeBtn = Instance.new("TextButton")
+closeBtn.Size = UDim2.new(0, 40, 0, 40)
+closeBtn.Position = UDim2.new(1, -40, 0.5, 0)
+closeBtn.AnchorPoint = Vector2.new(0, 0.5)
+closeBtn.BackgroundColor3 = Color3.fromRGB(32, 34, 48)
+closeBtn.BorderSizePixel = 0
+closeBtn.Text = "×"
+closeBtn.TextColor3 = Color3.fromRGB(240, 240, 250)
+closeBtn.Font = Enum.Font.GothamBold
+closeBtn.TextSize = 20
+closeBtn.ZIndex = 14
+closeBtn.Parent = topBar
+
+local closeCorner = Instance.new("UICorner")
+closeCorner.CornerRadius = UDim.new(0, 9)
+closeCorner.Parent = closeBtn
+
+-- Иконка при сворачивании по крестику
+local morphIcon = Instance.new("TextButton")
+morphIcon.Name = "MorphIcon"
+morphIcon.Size = UDim2.new(0, 56, 0, 56)
+morphIcon.Position = UDim2.new(0.04, 0, 0.25, 0)
+morphIcon.BackgroundColor3 = Color3.fromRGB(18, 20, 29)
+morphIcon.BorderSizePixel = 0
+morphIcon.Text = "KV"
+morphIcon.TextColor3 = Color3.new(1, 1, 1)
+morphIcon.Font = Enum.Font.GothamBlack
+morphIcon.TextSize = 16
+morphIcon.Visible = false
+morphIcon.Active = true
+morphIcon.Draggable = true
+morphIcon.ZIndex = 30
+morphIcon.Parent = screenGui
+
+local morphCorner = Instance.new("UICorner")
+morphCorner.CornerRadius = UDim.new(0, 14)
+morphCorner.Parent = morphIcon
+
+local morphStroke = Instance.new("UIStroke")
+morphStroke.Color = State.AccentColor
+morphStroke.Thickness = 2
+morphStroke.Parent = morphIcon
+
+local function applyIconShape()
+	if State.IconShape == "Circle" then
+		morphCorner.CornerRadius = UDim.new(1, 0)
+		morphIcon.Rotation = 0
+	elseif State.IconShape == "Diamond" then
+		morphCorner.CornerRadius = UDim.new(0, 10)
+		morphIcon.Rotation = 45
+		morphIcon.Text = ""
+	else
+		morphCorner.CornerRadius = UDim.new(0, 14)
+		morphIcon.Rotation = 0
+		morphIcon.Text = "KV"
+	end
+end
+
+-- Контент вкладки Visual
+local visualPage = Instance.new("ScrollingFrame")
+visualPage.Size = UDim2.new(1, -205, 1, -72)
+visualPage.Position = UDim2.new(0, 195, 0, 64)
+visualPage.BackgroundTransparency = 1
+visualPage.BorderSizePixel = 0
+visualPage.ScrollBarThickness = 4
+visualPage.CanvasSize = UDim2.new(0, 0, 0, 740)
+visualPage.ZIndex = 12
+visualPage.Parent = mainWindow
+
+local visualGrid = Instance.new("UIGridLayout")
+visualGrid.CellSize = UDim2.new(0.485, 0, 0, 68)
+visualGrid.CellPadding = UDim2.new(0.02, 0, 0, 10)
+visualGrid.SortOrder = Enum.SortOrder.LayoutOrder
+visualGrid.Parent = visualPage
+
+-- Контент вкладки Settings
+local settingsPage = Instance.new("ScrollingFrame")
+settingsPage.Size = UDim2.new(1, -205, 1, -72)
+settingsPage.Position = UDim2.new(0, 195, 0, 64)
+settingsPage.BackgroundTransparency = 1
+settingsPage.BorderSizePixel = 0
+settingsPage.ScrollBarThickness = 4
+settingsPage.CanvasSize = UDim2.new(0, 0, 0, 420)
+settingsPage.Visible = false
+settingsPage.ZIndex = 12
+settingsPage.Parent = mainWindow
+
+local settingsLayout = Instance.new("UIListLayout")
+settingsLayout.Padding = UDim.new(0, 12)
+settingsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+settingsLayout.Parent = settingsPage
+
+-- Карточка переключателя Aura
+local auraToggleCard = Instance.new("TextButton")
+auraToggleCard.LayoutOrder = 1
+auraToggleCard.BackgroundColor3 = Color3.fromRGB(24, 26, 37)
+auraToggleCard.BorderSizePixel = 0
+auraToggleCard.Text = ""
+auraToggleCard.AutoButtonColor = false
+auraToggleCard.ZIndex = 13
+auraToggleCard.Parent = visualPage
+
+local auraToggleCorner = Instance.new("UICorner")
+auraToggleCorner.CornerRadius = UDim.new(0, 10)
+auraToggleCorner.Parent = auraToggleCard
+
+local auraToggleGrad = Instance.new("UIGradient")
+auraToggleGrad.Color = ColorSequence.new(State.AccentColor, State.AccentSecond)
+auraToggleGrad.Enabled = false
+auraToggleGrad.Parent = auraToggleCard
+
+local auraToggleTitle = Instance.new("TextLabel")
+auraToggleTitle.Size = UDim2.new(1, -24, 0, 24)
+auraToggleTitle.Position = UDim2.new(0, 12, 0, 10)
+auraToggleTitle.BackgroundTransparency = 1
+auraToggleTitle.Text = "Aura Master Switch"
+auraToggleTitle.TextColor3 = Color3.new(1, 1, 1)
+auraToggleTitle.TextXAlignment = Enum.TextXAlignment.Left
+auraToggleTitle.Font = Enum.Font.GothamBold
+auraToggleTitle.TextSize = 14
+auraToggleTitle.ZIndex = 14
+auraToggleTitle.Parent = auraToggleCard
+
+local auraToggleSub = Instance.new("TextLabel")
+auraToggleSub.Size = UDim2.new(1, -24, 0, 20)
+auraToggleSub.Position = UDim2.new(0, 12, 0, 34)
+auraToggleSub.BackgroundTransparency = 1
+auraToggleSub.Text = "Выкл — нажми для активации ауры"
+auraToggleSub.TextColor3 = Color3.fromRGB(185, 192, 215)
+auraToggleSub.TextXAlignment = Enum.TextXAlignment.Left
+auraToggleSub.Font = Enum.Font.Gotham
+auraToggleSub.TextSize = 11
+auraToggleSub.ZIndex = 14
+auraToggleSub.Parent = auraToggleCard
+
+local styleButtons = {}
+
+local function refreshStyleCards()
+	auraToggleGrad.Enabled = State.AuraEnabled
+	auraToggleCard.BackgroundColor3 = State.AuraEnabled and Color3.new(1, 1, 1) or Color3.fromRGB(24, 26, 37)
+	auraToggleSub.Text = State.AuraEnabled
+		and ("Вкл — стиль #" .. State.AuraStyle .. ": " .. AURA_STYLES[State.AuraStyle].name)
+		or "Выкл — нажми для активации ауры"
+
+	for idx, item in ipairs(styleButtons) do
+		local selected = (idx == State.AuraStyle)
+		item.Grad.Enabled = selected
+		item.Card.BackgroundColor3 = selected and Color3.new(1, 1, 1) or Color3.fromRGB(23, 25, 36)
+		item.Title.TextColor3 = selected and Color3.new(1, 1, 1) or Color3.fromRGB(235, 238, 248)
+		item.Desc.TextColor3 = selected and Color3.fromRGB(245, 245, 255) or Color3.fromRGB(145, 152, 178)
+	end
+end
+
+auraToggleCard.MouseButton1Click:Connect(function()
+	State.AuraEnabled = not State.AuraEnabled
+	refreshStyleCards()
+	rebuildAuraRig()
+end)
+
+-- 10 карточек стилей аур
+for _, st in ipairs(AURA_STYLES) do
+	local card = Instance.new("TextButton")
+	card.Name = "AuraStyle_" .. st.id
+	card.LayoutOrder = st.id + 1
+	card.BackgroundColor3 = Color3.fromRGB(23, 25, 36)
+	card.BorderSizePixel = 0
+	card.Text = ""
+	card.AutoButtonColor = false
+	card.ZIndex = 13
+	card.Parent = visualPage
+
+	local cCorner = Instance.new("UICorner")
+	cCorner.CornerRadius = UDim.new(0, 10)
+	cCorner.Parent = card
+
+	local grad = Instance.new("UIGradient")
+	grad.Color = ColorSequence.new(State.AccentColor, State.AccentSecond)
+	grad.Enabled = false
+	grad.Parent = card
+
+	local tLbl = Instance.new("TextLabel")
+	tLbl.Size = UDim2.new(1, -20, 0, 22)
+	tLbl.Position = UDim2.new(0, 12, 0, 10)
+	tLbl.BackgroundTransparency = 1
+	tLbl.Text = st.id .. ". " .. st.name
+	tLbl.TextColor3 = Color3.fromRGB(235, 238, 248)
+	tLbl.TextXAlignment = Enum.TextXAlignment.Left
+	tLbl.Font = Enum.Font.GothamBold
+	tLbl.TextSize = 13
+	tLbl.ZIndex = 14
+	tLbl.Parent = card
+
+	local dLbl = Instance.new("TextLabel")
+	dLbl.Size = UDim2.new(1, -20, 0, 20)
+	dLbl.Position = UDim2.new(0, 12, 0, 34)
+	dLbl.BackgroundTransparency = 1
+	dLbl.Text = st.desc
+	dLbl.TextColor3 = Color3.fromRGB(145, 152, 178)
+	dLbl.TextXAlignment = Enum.TextXAlignment.Left
+	dLbl.Font = Enum.Font.Gotham
+	dLbl.TextSize = 11
+	dLbl.ZIndex = 14
+	dLbl.Parent = card
+
+	table.insert(styleButtons, {
+		Card = card,
+		Grad = grad,
+		Title = tLbl,
+		Desc = dLbl,
+		SearchText = string.lower(st.id .. " " .. st.name .. " " .. st.desc),
+	})
+
+	card.MouseButton1Click:Connect(function()
+		State.AuraStyle = st.id
+		if not State.AuraEnabled then
+			State.AuraEnabled = true
+		end
+		refreshStyleCards()
+		rebuildAuraRig()
+	end)
+end
+
+-- Фильтр поиска в Visual
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	local q = string.lower(searchBox.Text)
+	for _, item in ipairs(styleButtons) do
+		item.Card.Visible = (q == "" or string.find(item.SearchText, q, 1, true) ~= nil)
+	end
+end)
+
+--// Вкладка Settings: кастомизация GUI и форма иконки
+local function makeSettingSection(order, titleText)
+	local box = Instance.new("Frame")
+	box.Size = UDim2.new(1, -8, 0, 86)
+	box.LayoutOrder = order
+	box.BackgroundColor3 = Color3.fromRGB(23, 25, 36)
+	box.BorderSizePixel = 0
+	box.ZIndex = 13
+	box.Parent = settingsPage
+
+	local corner = Instance.new("UICorner")
+	corner.CornerRadius = UDim.new(0, 10)
+	corner.Parent = box
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, -20, 0, 24)
+	lbl.Position = UDim2.new(0, 12, 0, 8)
+	lbl.BackgroundTransparency = 1
+	lbl.Text = titleText
+	lbl.TextColor3 = Color3.new(1, 1, 1)
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextSize = 13
+	lbl.ZIndex = 14
+	lbl.Parent = box
+
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -24, 0, 36)
+	row.Position = UDim2.new(0, 12, 0, 38)
+	row.BackgroundTransparency = 1
+	row.ZIndex = 14
+	row.Parent = box
+
+	local layout = Instance.new("UIListLayout")
+	layout.FillDirection = Enum.FillDirection.Horizontal
+	layout.Padding = UDim.new(0, 8)
+	layout.Parent = row
+
+	return row
+end
+
+local function applyThemeColors()
+	brandIcon.BackgroundColor3 = State.AccentColor
+	morphStroke.Color = State.AccentColor
+	auraToggleGrad.Color = ColorSequence.new(State.AccentColor, State.AccentSecond)
+	for _, item in ipairs(styleButtons) do
+		item.Grad.Color = ColorSequence.new(State.AccentColor, State.AccentSecond)
+	end
+	if tabVisualBtn.BackgroundColor3 ~= Color3.fromRGB(24, 26, 36) then
+		tabVisualBtn.BackgroundColor3 = State.AccentColor
+	end
+	if tabSettingsBtn.BackgroundColor3 ~= Color3.fromRGB(24, 26, 36) then
+		tabSettingsBtn.BackgroundColor3 = State.AccentColor
+	end
+end
+
+-- 1. Акцент GUI
+local accentRow = makeSettingSection(1, "Цвет акцента интерфейса")
+local themes = {
+	{ name = "Cobalt", c1 = Color3.fromRGB(78, 125, 255), c2 = Color3.fromRGB(165, 65, 255) },
+	{ name = "Crimson", c1 = Color3.fromRGB(255, 65, 95), c2 = Color3.fromRGB(255, 130, 55) },
+	{ name = "Emerald", c1 = Color3.fromRGB(25, 215, 155), c2 = Color3.fromRGB(55, 145, 255) },
+	{ name = "Gold", c1 = Color3.fromRGB(245, 185, 55), c2 = Color3.fromRGB(235, 95, 55) },
+}
+for _, th in ipairs(themes) do
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(0, 110, 1, 0)
+	b.BackgroundColor3 = th.c1
+	b.BorderSizePixel = 0
+	b.Text = th.name
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 12
+	b.ZIndex = 15
+	b.Parent = accentRow
+	local cr = Instance.new("UICorner")
+	cr.CornerRadius = UDim.new(0, 7)
+	cr.Parent = b
+	b.MouseButton1Click:Connect(function()
+		State.AccentColor = th.c1
+		State.AccentSecond = th.c2
+		applyThemeColors()
+	end)
+end
+
+-- 2. Прозрачность панелей GUI
+local transRow = makeSettingSection(2, "Прозрачность панелей GUI")
+local transModes = {
+	{ name = "Solid", val = 0.04 },
+	{ name = "Semi", val = 0.2 },
+	{ name = "Glass", val = 0.36 },
+}
+for _, tm in ipairs(transModes) do
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(0, 110, 1, 0)
+	b.BackgroundColor3 = Color3.fromRGB(36, 39, 56)
+	b.BorderSizePixel = 0
+	b.Text = tm.name
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = Enum.Font.GothamSemibold
+	b.TextSize = 12
+	b.ZIndex = 15
+	b.Parent = transRow
+	local cr = Instance.new("UICorner")
+	cr.CornerRadius = UDim.new(0, 7)
+	cr.Parent = b
+	b.MouseButton1Click:Connect(function()
+		State.PanelTransparency = tm.val
+		mainWindow.BackgroundTransparency = tm.val
+		sidebar.BackgroundTransparency = tm.val
+	end)
+end
+
+-- 3. Форма иконки при сворачивании
+local shapeRow = makeSettingSection(3, "Форма свёрнутой иконки")
+local shapes = {
+	{ name = "Rounded", label = "Скруглённая" },
+	{ name = "Circle", label = "Круг" },
+	{ name = "Diamond", label = "Ромб" },
+}
+for _, sh in ipairs(shapes) do
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(0, 120, 1, 0)
+	b.BackgroundColor3 = Color3.fromRGB(36, 39, 56)
+	b.BorderSizePixel = 0
+	b.Text = sh.label
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.Font = Enum.Font.GothamSemibold
+	b.TextSize = 12
+	b.ZIndex = 15
+	b.Parent = shapeRow
+	local cr = Instance.new("UICorner")
+	cr.CornerRadius = UDim.new(0, 7)
+	cr.Parent = b
+	b.MouseButton1Click:Connect(function()
+		State.IconShape = sh.name
+		applyIconShape()
+	end)
+end
+
+-- Переключение вкладок
+local function selectTab(tabName)
+	local isVisual = (tabName == "Visual")
+	visualPage.Visible = isVisual
+	settingsPage.Visible = not isVisual
+	tabVisualBtn.BackgroundColor3 = isVisual and State.AccentColor or Color3.fromRGB(24, 26, 36)
+	tabVisualBtn.TextColor3 = isVisual and Color3.new(1, 1, 1) or Color3.fromRGB(175, 182, 205)
+	tabSettingsBtn.BackgroundColor3 = (not isVisual) and State.AccentColor or Color3.fromRGB(24, 26, 36)
+	tabSettingsBtn.TextColor3 = (not isVisual) and Color3.new(1, 1, 1) or Color3.fromRGB(175, 182, 205)
+end
+
+tabVisualBtn.MouseButton1Click:Connect(function()
+	selectTab("Visual")
+end)
+
+tabSettingsBtn.MouseButton1Click:Connect(function()
+	selectTab("Settings")
+end)
+
+-- Анимация превращения окна в иконку по крестику и обратно
+local function morphToIcon()
+	if State.BusyAnim or State.Minimized then return end
+	State.BusyAnim = true
+	State.Minimized = true
+
+	local iconPos = morphIcon.Position
+	local shrink = TweenService:Create(
+		mainWindow,
+		TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.In),
+		{
+			Size = UDim2.new(0, 56, 0, 56),
+			Position = iconPos,
+			BackgroundTransparency = 1,
+		}
+	)
+	shrink:Play()
+	shrink.Completed:Wait()
+
+	mainWindow.Visible = false
+	applyIconShape()
+	morphIcon.Size = UDim2.new(0, 10, 0, 10)
+	morphIcon.Visible = true
+
+	local pop = TweenService:Create(
+		morphIcon,
+		TweenInfo.new(0.24, Enum.EasingStyle.Back, Enum.EasingDirection.Out),
+		{ Size = UDim2.new(0, 56, 0, 56) }
+	)
+	pop:Play()
+	pop.Completed:Wait()
+	State.BusyAnim = false
+end
+
+local function morphToWindow()
+	if State.BusyAnim or not State.Minimized then return end
+	State.BusyAnim = true
+	State.Minimized = false
+
+	local hideIcon = TweenService:Create(
+		morphIcon,
+		TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.In),
+		{ Size = UDim2.new(0, 12, 0, 12) }
+	)
+	hideIcon:Play()
+	hideIcon.Completed:Wait()
+	morphIcon.Visible = false
+
+	mainWindow.Size = UDim2.new(0, 80, 0, 80)
+	mainWindow.Position = UDim2.fromScale(0.5, 0.5)
+	mainWindow.BackgroundTransparency = State.PanelTransparency
+	mainWindow.Visible = true
+
+	local expand = TweenService:Create(
+		mainWindow,
+		TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out),
+		{ Size = UDim2.new(0, 740, 0, 450) }
+	)
+	expand:Play()
+	expand.Completed:Wait()
+	State.BusyAnim = false
+end
+
+closeBtn.MouseButton1Click:Connect(morphToIcon)
+morphIcon.MouseButton1Click:Connect(morphToWindow)
+
+UserInputService.InputBegan:Connect(function(input, gp)
+	if gp then return end
+	if input.KeyCode == Enum.KeyCode.RightShift then
+		if State.Minimized then
+			morphToWindow()
+		else
+			morphToIcon()
+		end
+	end
+end)
+
+--// Интро KATSUKO VISUAL при запуске
+refreshStyleCards()
+task.spawn(function()
+	TweenService:Create(introGlow, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+		Size = UDim2.new(0, 360, 0, 4),
+	}):Play()
+	task.wait(0.2)
+
+	TweenService:Create(introTitle, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+		TextTransparency = 0,
+		Position = UDim2.fromScale(0.5, 0.46),
+	}):Play()
+	TweenService:Create(introSub, TweenInfo.new(0.45, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+		TextTransparency = 0,
+	}):Play()
+
+	task.wait(1.15)
+
+	TweenService:Create(introTitle, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		TextTransparency = 1,
+	}):Play()
+	TweenService:Create(introSub, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		TextTransparency = 1,
+	}):Play()
+	TweenService:Create(introGlow, TweenInfo.new(0.35, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		Size = UDim2.new(0, 0, 0, 0),
+	}):Play()
+
+	local fadeBg = TweenService:Create(introOverlay, TweenInfo.new(0.4, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		BackgroundTransparency = 1,
+	})
+	fadeBg:Play()
+	fadeBg.Completed:Wait()
+	introOverlay:Destroy()
+
+	mainWindow.Size = UDim2.new(0, 620, 0, 380)
+	mainWindow.Visible = true
+	TweenService:Create(mainWindow, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Size = UDim2.new(0, 740, 0, 450),
+	}):Play()
+end)
